@@ -1,0 +1,10 @@
+name: immu-selector
+display_name: immu_selector
+contributions:
+  commands:
+    - id: immu-selector.make_widget
+      python_name: immu_selector.widget:SelectorWidget
+      title: Open immu_selector
+  widgets:
+    - command: immu-selector.make_widget
+      display_name: immu_selector

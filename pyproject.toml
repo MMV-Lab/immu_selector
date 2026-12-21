@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "immu-selector"
+version = "0.1.0"
+description = "napari plugin for reviewing immunofluorescence images cell by cell"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy",
+    "scipy",
+    "tifffile",
+    "matplotlib",
+    "qtpy",
+]
+
+[project.optional-dependencies]
+testing = ["pytest", "pytest-qt", "napari"]
+
+[project.entry-points."napari.manifest"]
+immu-selector = "immu_selector:napari.yaml"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+immu_selector = ["napari.yaml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
