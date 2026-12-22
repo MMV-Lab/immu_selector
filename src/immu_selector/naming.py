@@ -12,8 +12,10 @@ TIFF_SUFFIXES = (".tif", ".tiff")
 _REPLICATE = re.compile(r"^(?P<group>.+)-(?P<replicate>\d+)$")
 # Fallback for a forgotten hyphen (`NC10`): all trailing digits are the Replicate.
 _REPLICATE_NO_HYPHEN = re.compile(r"^(?P<group>.*\D)(?P<replicate>\d+)$")
-_CHANNEL_SEGMENTATION = re.compile(r"^(?P<image_id>[^_]+)_ch(?P<index>\d+)$")
-_CELL_SEGMENTATION = re.compile(r"^(?P<image_id>[^_]+)_cell$")
+_CHANNEL_SEGMENTATION = re.compile(
+    r"^(?P<image_id>[^_]+)_ch(?P<index>\d+)(?:_(?P<channel>[^_]+))?$"
+)
+_LABEL_SEGMENTATION = re.compile(r"^(?P<image_id>[^_]+)_(?P<kind>cell|nucleus)$")
 
 
 @dataclass(frozen=True)
@@ -33,22 +35,23 @@ def is_tiff(path: Path) -> bool:
     return path.suffix.lower() in TIFF_SUFFIXES
 
 
-def channel_segmentation(stem: str) -> tuple[str, int] | None:
-    """(Image ID, channel index) for `<Image ID>_ch<N>`, else None."""
+def channel_segmentation(stem: str) -> tuple[str, int, str | None] | None:
+    """(Image ID, channel index, channel name) for `<Image ID>_ch<N>_<name>`,
+    else None. The channel name is None if the file leaves it out."""
     match = _CHANNEL_SEGMENTATION.match(stem)
     if match is None:
         return None
-    return match["image_id"], int(match["index"])
+    return match["image_id"], int(match["index"]), match["channel"]
 
 
-def cell_segmentation(stem: str) -> str | None:
-    """Image ID for `<Image ID>_cell`, else None."""
-    match = _CELL_SEGMENTATION.match(stem)
-    return None if match is None else match["image_id"]
+def label_segmentation(stem: str) -> tuple[str, str] | None:
+    """(Image ID, "cell" or "nucleus") for `<Image ID>_cell`/`_nucleus`, else None."""
+    match = _LABEL_SEGMENTATION.match(stem)
+    return None if match is None else (match["image_id"], match["kind"])
 
 
 def is_segmentation(stem: str) -> bool:
-    return channel_segmentation(stem) is not None or cell_segmentation(stem) is not None
+    return channel_segmentation(stem) is not None or label_segmentation(stem) is not None
 
 
 def parse_image_name(stem: str) -> ImageName:

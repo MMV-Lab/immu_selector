@@ -101,7 +101,7 @@ class SelectorWidget(QWidget):
         messages = self.session.warnings
         if self.marker_combo.count() == 0:
             messages.insert(
-                0, f"{self.session.image_count} Image(s) found, but no Marker masks (_ch<N>) yet."
+                0, f"{self.session.image_count} Image(s) found, but no Marker masks (_ch<N>_<Marker>) yet."
             )
         self._show_warnings(messages)
 

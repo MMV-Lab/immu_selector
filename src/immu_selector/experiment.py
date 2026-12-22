@@ -13,10 +13,10 @@ from immu_selector.naming import (
     NUCLEAR_STAIN,
     ImageName,
     ImageNameError,
-    cell_segmentation,
     channel_segmentation,
     is_segmentation,
     is_tiff,
+    label_segmentation,
     parse_image_name,
 )
 
@@ -29,6 +29,7 @@ class ImageEntry:
     name: ImageName
     channel_masks: dict[int, Path]
     cell_labels: Path | None
+    nucleus_labels: Path | None = None
 
     @property
     def image_id(self) -> str:
@@ -36,7 +37,7 @@ class ImageEntry:
 
     def marker_channels(self) -> dict[str, int]:
         """Marker name -> channel index. A channel is a Marker if it isn't the
-        Nuclear stain and has its own `_ch<N>` Segmentation."""
+        Nuclear stain and has its own `_ch<N>_<name>` Segmentation."""
         return {
             channel: index
             for index, channel in enumerate(self.name.channels)
@@ -88,17 +89,17 @@ def scan_experiment(directory: Path) -> Experiment:
         (p for p in directory.iterdir() if p.is_file() and is_tiff(p)),
         key=lambda p: p.name.lower(),
     )
-    masks: dict[str, dict[int, Path]] = {}
-    cells: dict[str, Path] = {}
+    masks: dict[str, dict[int, tuple[str | None, Path]]] = {}
+    labels: dict[tuple[str, str], Path] = {}
     image_files: list[Path] = []
     for path in files:
         stem = path.stem
         if (hit := channel_segmentation(stem)) is not None:
-            image_id, index = hit
-            masks.setdefault(image_id, {})[index] = path
-        elif (image_id := cell_segmentation(stem)) is not None:
-            cells[image_id] = path
-        elif not is_segmentation(stem):
+            image_id, index, channel = hit
+            masks.setdefault(image_id, {})[index] = (channel, path)
+        elif (label := label_segmentation(stem)) is not None:
+            labels[label] = path
+        else:
             image_files.append(path)
 
     warnings: list[str] = []
@@ -119,12 +120,23 @@ def scan_experiment(directory: Path) -> Experiment:
                 f"{path.name}: no '-' before the replicate number, "
                 f"read as Group {name.group!r}, Replicate {name.replicate}"
             )
+        channel_masks: dict[int, Path] = {}
+        for index, (channel, mask_path) in masks.get(name.image_id, {}).items():
+            expected = name.channels[index] if index < len(name.channels) else None
+            if expected is None or channel not in (None, expected):
+                warnings.append(
+                    f"ignored {mask_path.name}: channel {index} of {path.name} is "
+                    f"{expected or 'not in its name'}"
+                )
+                continue
+            channel_masks[index] = mask_path
         images.append(
             ImageEntry(
                 path=path,
                 name=name,
-                channel_masks=masks.get(name.image_id, {}),
-                cell_labels=cells.get(name.image_id),
+                channel_masks=channel_masks,
+                cell_labels=labels.get((name.image_id, "cell")),
+                nucleus_labels=labels.get((name.image_id, "nucleus")),
             )
         )
     return Experiment(directory=directory, images=images, warnings=warnings)

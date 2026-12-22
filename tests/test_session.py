@@ -96,6 +96,19 @@ def test_finds_every_experiment_below_a_directory(tmp_path):
     assert find_experiments(tmp_path / "empty") == []
 
 
+def test_mask_whose_name_contradicts_the_image_is_ignored_with_a_warning(experiment):
+    add_standard(experiment, "NC-1", ["HBsAg", "CD63", "DAPI"])
+    (experiment.directory / "NC-1_ch1_CD63.tif").rename(
+        experiment.directory / "NC-1_ch1_LC3.tif"
+    )
+
+    session = Session.open(experiment.directory)
+
+    assert session.selectable_markers() == ["HBsAg"]
+    (warning,) = session.warnings
+    assert "NC-1_ch1_LC3.tif" in warning
+
+
 def test_selection_loads_only_images_containing_the_marker(experiment):
     add_standard(experiment, "INFa-1", ["HBsAg", "DQ-BSA", "DAPI"])
     add_standard(experiment, "NC-1", ["CD63", "DAPI"])

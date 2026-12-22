@@ -25,20 +25,20 @@ class ExperimentBuilder:
         nuclei: np.ndarray | None = None,
     ) -> Path:
         """channels: name -> 2D intensity, in channel order. masks: Marker
-        name -> 2D binary mask, written as `_ch<N>`. nuclei is written as the
-        DAPI channel's `_ch<N>`."""
+        name -> 2D binary mask, written as `_ch<N>_<name>`. nuclei is written
+        as `_nucleus`, cells as `_cell`."""
         names = list(channels)
         stack = np.stack([np.asarray(channels[n]) for n in names])
         path = self.directory / f"{image_id}_{'_'.join(names)}.tif"
         tifffile.imwrite(path, stack, photometric="minisblack")
         for name, mask in (masks or {}).items():
             tifffile.imwrite(
-                self.directory / f"{image_id}_ch{names.index(name)}.tif",
+                self.directory / f"{image_id}_ch{names.index(name)}_{name}.tif",
                 np.asarray(mask).astype(np.uint8),
             )
         if nuclei is not None:
             tifffile.imwrite(
-                self.directory / f"{image_id}_ch{names.index('DAPI')}.tif",
+                self.directory / f"{image_id}_nucleus.tif",
                 np.asarray(nuclei).astype(np.uint16),
             )
         if cells is not None:

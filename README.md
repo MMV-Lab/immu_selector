@@ -13,12 +13,12 @@ You can open an Experiment directly, or any directory above it (for example `dat
 ```
 my_experiment/
 ├── INFa-1_HBsAg_DQ-BSA_DAPI.tif    ← Image (multichannel)
-├── INFa-1_ch0.tif                  ← HBsAg marker mask
-├── INFa-1_ch1.tif                  ← DQ-BSA marker mask
-├── INFa-1_ch2.tif                  ← DAPI nucleus labels
+├── INFa-1_ch0_HBsAg.tif            ← HBsAg marker mask
+├── INFa-1_ch1_DQ-BSA.tif           ← DQ-BSA marker mask
+├── INFa-1_nucleus.tif              ← nucleus labels
 ├── INFa-1_cell.tif                 ← cell labels
 ├── NC-1_HBsAg_DQ-BSA_DAPI.tif
-├── NC-1_ch0.tif
+├── NC-1_ch0_HBsAg.tif
 ├── …
 └── .immu_selector/
     └── session.json                ← written by the plugin (see below)
@@ -47,13 +47,13 @@ All in the same directory, keyed by Image ID:
 
 | File | Content |
 |---|---|
-| `<Image ID>_ch<N>.tif` for a Marker channel | Binary mask of the Marker (non-zero = positive) |
-| `<Image ID>_ch<N>.tif` for the DAPI channel | Nucleus label image: each nucleus has its own integer ID, 0 = background |
+| `<Image ID>_ch<N>_<Marker>.tif` | Binary mask of the Marker (non-zero = positive) |
+| `<Image ID>_nucleus.tif` | Nucleus label image: each nucleus has its own integer ID, 0 = background |
 | `<Image ID>_cell.tif` | Cell label image: each cell has its own integer ID, 0 = background |
 
-`<N>` is the 0-based channel index in the Image's channel list.
+`<N>` is the 0-based channel index in the Image's channel list, and `<Marker>` is that channel's name. If the two contradict each other, the mask is ignored with a warning.
 
-A Membrane stain (e.g. β-catenin) has no `_ch<N>` file of its own. That's how the plugin tells it apart from a Marker: **a channel is a selectable Marker only if it isn't DAPI and has its own `_ch<N>` mask.**
+A Membrane stain (e.g. β-catenin) is only used to create the `_cell` file, so it has no `_ch<N>_…` file of its own. That's how the plugin tells it apart from a Marker: **a channel is a selectable Marker only if it isn't DAPI and has its own `_ch<N>_<Marker>` mask.**
 
 Segmentations are 2D and must have the same height and width as their Image.
 
