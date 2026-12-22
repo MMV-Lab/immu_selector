@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from conftest import two_cells
-from immu_selector import Session
+from immu_selector import Session, find_experiments
 
 SHAPE = (4, 6)
 
@@ -57,6 +57,43 @@ def test_group_and_replicate_come_from_the_image_id(experiment):
 
     row = session.cells()[0]
     assert (row["image_id"], row["group"], row["replicate"]) == ("Bay11-7082+P3C-10", "Bay11-7082+P3C", 10)
+
+
+def test_missing_hyphen_before_the_replicate_is_tolerated(experiment):
+    add_standard(experiment, "NC-9", ["HBsAg", "DAPI"])
+    add_standard(experiment, "NC10", ["HBsAg", "DAPI"])
+
+    session = Session.open(experiment.directory)
+    selection = session.select("HBsAg")
+
+    assert set(selection.image_ids) == {"NC-9", "NC10"}
+    assert {(r["group"], r["replicate"]) for r in session.cells()} == {("NC", 9), ("NC", 10)}
+    (warning,) = session.warnings
+    assert "NC10_HBsAg_DAPI.tif" in warning
+
+
+def test_digits_in_the_group_stay_in_the_group_when_there_is_a_hyphen(experiment):
+    add_standard(experiment, "IFNa1000-3", ["HBsAg", "DAPI"])
+
+    session = Session.open(experiment.directory)
+    session.select("HBsAg")
+
+    assert (session.cells()[0]["group"], session.cells()[0]["replicate"]) == ("IFNa1000", 3)
+    assert session.warnings == []
+
+
+def test_finds_every_experiment_below_a_directory(tmp_path):
+    from conftest import ExperimentBuilder
+
+    for name in ("b", "a/nested", ".hidden"):
+        directory = tmp_path / name
+        directory.mkdir(parents=True)
+        add_standard(ExperimentBuilder(directory), "NC-1", ["HBsAg", "DAPI"])
+    (tmp_path / "empty").mkdir()
+
+    assert find_experiments(tmp_path) == [tmp_path / "a" / "nested", tmp_path / "b"]
+    assert find_experiments(tmp_path / "b") == [tmp_path / "b"]
+    assert find_experiments(tmp_path / "empty") == []
 
 
 def test_selection_loads_only_images_containing_the_marker(experiment):

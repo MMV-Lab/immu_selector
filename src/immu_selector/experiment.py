@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -54,6 +55,30 @@ class Experiment:
         return sorted(markers, key=str.lower)
 
 
+def find_experiments(root: Path) -> list[Path]:
+    """Every directory at or below `root` that directly contains an Image,
+    sorted by path. Hidden directories are ignored."""
+    root = Path(root)
+    if not root.is_dir():
+        raise NotADirectoryError(root)
+    found: list[Path] = []
+    for current, subdirs, files in os.walk(root):
+        subdirs[:] = [d for d in subdirs if not d.startswith(".")]
+        if any(_is_image(Path(name)) for name in files):
+            found.append(Path(current))
+    return sorted(found, key=lambda p: str(p).lower())
+
+
+def _is_image(path: Path) -> bool:
+    if not is_tiff(path) or is_segmentation(path.stem):
+        return False
+    try:
+        parse_image_name(path.stem)
+    except ImageNameError:
+        return False
+    return True
+
+
 def scan_experiment(directory: Path) -> Experiment:
     directory = Path(directory)
     if not directory.is_dir():
@@ -89,6 +114,11 @@ def scan_experiment(directory: Path) -> Experiment:
             warnings.append(f"skipped {path.name}: duplicate Image ID {name.image_id!r}")
             continue
         seen.add(name.image_id)
+        if name.hyphen_missing:
+            warnings.append(
+                f"{path.name}: no '-' before the replicate number, "
+                f"read as Group {name.group!r}, Replicate {name.replicate}"
+            )
         images.append(
             ImageEntry(
                 path=path,

@@ -17,6 +17,7 @@ from qtpy.QtWidgets import (
     QWidget,
 )
 
+from immu_selector.experiment import find_experiments
 from immu_selector.render import draw
 from immu_selector.session import Selection, Session
 
@@ -32,10 +33,22 @@ class SelectorWidget(QWidget):
         self.viewer = napari_viewer
         self.session: Session | None = None
 
-        self.open_button = QPushButton("Open Experiment…")
+        self.open_button = QPushButton("Open directory…")
         self.open_button.clicked.connect(self._choose_directory)
-        self.directory_label = QLabel("No Experiment open")
+        self.directory_label = QLabel("No directory open")
         self.directory_label.setWordWrap(True)
+
+        self.experiment_combo = QComboBox()
+        self.experiment_combo.setEnabled(False)
+        # Long folder names must not force the dock wide.
+        self.experiment_combo.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
+        self.experiment_combo.setMinimumContentsLength(20)
+        self.experiment_combo.currentIndexChanged.connect(self._experiment_changed)
+        experiment_row = QHBoxLayout()
+        experiment_row.addWidget(QLabel("Experiment:"))
+        experiment_row.addWidget(self.experiment_combo, stretch=1)
 
         self.marker_combo = QComboBox()
         self.load_button = QPushButton("Load")
@@ -54,6 +67,7 @@ class SelectorWidget(QWidget):
         layout = QVBoxLayout(self)
         layout.addWidget(self.open_button)
         layout.addWidget(self.directory_label)
+        layout.addLayout(experiment_row)
         layout.addLayout(selection_row)
         layout.addWidget(self.status_label)
         layout.addWidget(self.canvas, stretch=1)
@@ -62,12 +76,34 @@ class SelectorWidget(QWidget):
     # --- actions (public so tests can drive them without dialogs) ---
 
     def open_directory(self, directory: str | Path) -> None:
+        """List the Experiments at or below `directory` and open the first."""
+        directory = Path(directory)
+        experiments = find_experiments(directory)
+        self.directory_label.setText(str(directory))
+        self.experiment_combo.blockSignals(True)
+        self.experiment_combo.clear()
+        for path in experiments:
+            label = directory.name if path == directory else str(path.relative_to(directory))
+            self.experiment_combo.addItem(label, str(path))
+        self.experiment_combo.blockSignals(False)
+        self.experiment_combo.setEnabled(len(experiments) > 1)
+        if experiments:
+            self.open_experiment(experiments[0])
+        else:
+            self._reset()
+            self._show_warnings(["No Images found in this directory or its subfolders."])
+
+    def open_experiment(self, directory: str | Path) -> None:
+        self._reset()
         self.session = Session.open(directory)
-        self.directory_label.setText(str(self.session.directory))
-        self.marker_combo.clear()
         self.marker_combo.addItems(self.session.selectable_markers())
         self._set_selection_enabled(self.marker_combo.count() > 0)
-        self._show_warnings(self.session.warnings)
+        messages = self.session.warnings
+        if self.marker_combo.count() == 0:
+            messages.insert(
+                0, f"{self.session.image_count} Image(s) found, but no Marker masks (_ch<N>) yet."
+            )
+        self._show_warnings(messages)
 
     def load_selection(self, marker: str) -> Selection:
         assert self.session is not None, "open an Experiment first"
@@ -80,9 +116,22 @@ class SelectorWidget(QWidget):
     # --- internals ---
 
     def _choose_directory(self) -> None:
-        directory = QFileDialog.getExistingDirectory(self, "Open Experiment directory")
+        directory = QFileDialog.getExistingDirectory(self, "Open directory")
         if directory:
             self.open_directory(directory)
+
+    def _experiment_changed(self, index: int) -> None:
+        if index >= 0:
+            self.open_experiment(self.experiment_combo.itemData(index))
+
+    def _reset(self) -> None:
+        """Drop everything belonging to the previously open Experiment."""
+        self.session = None
+        self.marker_combo.clear()
+        self._set_selection_enabled(False)
+        self._remove_layers()
+        self.figure.clear()
+        self.canvas.draw_idle()
 
     def _load_clicked(self) -> None:
         marker = self.marker_combo.currentText()
@@ -96,9 +145,12 @@ class SelectorWidget(QWidget):
     def _show_warnings(self, warnings: list[str]) -> None:
         self.status_label.setText("\n".join(warnings))
 
-    def _show_layers(self, selection: Selection) -> None:
+    def _remove_layers(self) -> None:
         for layer in [l for l in self.viewer.layers if l.name.startswith(LAYER_PREFIX)]:
             self.viewer.layers.remove(layer)
+
+    def _show_layers(self, selection: Selection) -> None:
+        self._remove_layers()
         if not selection.image_ids:
             return
         if selection.nuclear is not None:

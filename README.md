@@ -6,7 +6,9 @@ Terms in this README (Image, Image ID, Marker, Group, …) are defined in [GLOSS
 
 ## Input directory
 
-The plugin reads one flat input directory. One directory is one Experiment: Groups are compared only within it.
+One flat directory is one Experiment: Groups are compared only within it. Each Image and its segmentations always sit in the same directory.
+
+You can open an Experiment directly, or any directory above it (for example `data/`, with Experiments nested by date). The plugin then lists every subfolder that contains Images, and you pick which Experiment to work on, one at a time.
 
 ```
 my_experiment/
@@ -33,7 +35,7 @@ One multichannel TIFF per Image, named:
 ```
 
 - **Image ID**: everything before the first `_` (`INFa-1`). It must be unique within the directory.
-- **Group** and **Replicate**: the Image ID is split at the last `-` followed only by digits. `INFa-1` → Group `INFa`, Replicate `1`; `Bay11-7082+P3C-10` → Group `Bay11-7082+P3C`, Replicate `10`. An Image ID without a trailing replicate number is reported and skipped.
+- **Group** and **Replicate**: the Image ID is split at the last `-` followed only by digits. `INFa-1` → Group `INFa`, Replicate `1`; `Bay11-7082+P3C-10` → Group `Bay11-7082+P3C`, Replicate `10`. File names are used as they are, typos included. If the hyphen is missing, all trailing digits are taken as the Replicate (`NC10` → Group `NC`, Replicate `10`) and the plugin shows a notice. An Image ID that doesn't end in a number is reported and skipped.
 - **Channel list**: the names after the first `_`, separated by `_`, in the same order as the channels in the file. Channel names must not contain `_`: write `AO-red`, not `AO_red`. If the number of names doesn't match the file's channel count, the plugin asks you to fix the channel assignment in a table and remembers it in the session.
 - **Marker names are case-sensitive**: `HBsAg` and `HBsAG` are different Markers.
 - Exactly one channel must be named `DAPI`: the nuclear stain.

@@ -56,6 +56,10 @@ class Session:
     def warnings(self) -> list[str]:
         return list(self._experiment.warnings)
 
+    @property
+    def image_count(self) -> int:
+        return len(self._experiment.images)
+
     def selectable_markers(self) -> list[str]:
         return self._experiment.selectable_markers()
 
