@@ -23,6 +23,7 @@ class ExperimentBuilder:
         masks: dict[str, np.ndarray] | None = None,
         cells: np.ndarray | None = None,
         nuclei: np.ndarray | None = None,
+        pixel_size_um: float | None = 1.0,
     ) -> Path:
         """channels: name -> 2D intensity, in channel order. masks: Marker
         name -> 2D binary mask, written as `_ch<N>_<name>`. nuclei is written
@@ -30,7 +31,22 @@ class ExperimentBuilder:
         names = list(channels)
         stack = np.stack([np.asarray(channels[n]) for n in names])
         path = self.directory / f"{image_id}_{'_'.join(names)}.tif"
-        tifffile.imwrite(path, stack, photometric="minisblack")
+        if pixel_size_um is None:
+            tifffile.imwrite(path, stack, photometric="minisblack")
+        else:
+            tifffile.imwrite(
+                path,
+                stack,
+                photometric="minisblack",
+                ome=True,
+                metadata={
+                    "axes": "CYX",
+                    "PhysicalSizeX": pixel_size_um,
+                    "PhysicalSizeXUnit": "µm",
+                    "PhysicalSizeY": pixel_size_um,
+                    "PhysicalSizeYUnit": "µm",
+                },
+            )
         for name, mask in (masks or {}).items():
             tifffile.imwrite(
                 self.directory / f"{image_id}_ch{names.index(name)}_{name}.tif",

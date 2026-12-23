@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -55,6 +56,15 @@ class Experiment:
         markers = {marker for image in self.images for marker in image.marker_channels()}
         return sorted(markers, key=str.lower)
 
+    def partners(self, marker: str) -> list[str]:
+        """Markers that share at least one Image with `marker`."""
+        together: set[str] = set()
+        for image in self.images:
+            markers = image.marker_channels()
+            if marker in markers:
+                together.update(markers)
+        return sorted(together - {marker}, key=str.lower)
+
 
 def find_experiments(root: Path) -> list[Path]:
     """Every directory at or below `root` that directly contains an Image,
@@ -92,17 +102,24 @@ def scan_experiment(directory: Path) -> Experiment:
     masks: dict[str, dict[int, tuple[str | None, Path]]] = {}
     labels: dict[tuple[str, str], Path] = {}
     image_files: list[Path] = []
+    warnings: list[str] = []
     for path in files:
         stem = path.stem
         if (hit := channel_segmentation(stem)) is not None:
             image_id, index, channel = hit
+            if index in masks.get(image_id, {}):
+                used = masks[image_id][index][1].name
+                warnings.append(f"ignored {path.name}: {used} is used for the same channel")
+                continue
             masks.setdefault(image_id, {})[index] = (channel, path)
         elif (label := label_segmentation(stem)) is not None:
+            if label in labels:
+                warnings.append(f"ignored {path.name}: {labels[label].name} is used instead")
+                continue
             labels[label] = path
         else:
             image_files.append(path)
 
-    warnings: list[str] = []
     images: list[ImageEntry] = []
     seen: set[str] = set()
     for path in image_files:
@@ -143,15 +160,30 @@ def scan_experiment(directory: Path) -> Experiment:
 
 
 def read_2d(path: Path) -> np.ndarray:
-    array = np.asarray(tifffile.imread(path))
+    """A Segmentation, always with an integer type."""
+    array = _read_tiff(path)
     if array.ndim != 2:
         raise ValueError(f"{path.name}: expected a 2D Segmentation, got shape {array.shape}")
+    if array.dtype.kind not in "biu":
+        labels = array.astype(np.int32)
+        if not np.array_equal(labels, array):
+            raise ValueError(f"{path.name}: a Segmentation must hold whole numbers")
+        return labels
     return array
+
+
+def _read_tiff(path: Path) -> np.ndarray:
+    try:
+        return np.asarray(tifffile.imread(path))
+    except (OSError, MemoryError):
+        raise
+    except Exception as exc:  # tifffile and its codecs raise many types
+        raise ValueError(f"{path.name} can't be read: {exc}") from exc
 
 
 def read_channels(entry: ImageEntry) -> np.ndarray:
     """The Image as (channel, y, x), checked against its channel list."""
-    array = np.asarray(tifffile.imread(entry.path))
+    array = _read_tiff(entry.path)
     n = len(entry.name.channels)
     if array.ndim == 2 and n == 1:
         array = array[np.newaxis]
@@ -166,6 +198,31 @@ def read_channels(entry: ImageEntry) -> np.ndarray:
     return array
 
 
+_UM_PER_UNIT = {"µm": 1.0, "μm": 1.0, "um": 1.0, "nm": 1e-3, "mm": 1e3}
+
+
+def read_pixel_size_um(path: Path) -> float:
+    """Lateral pixel size (um) from the OME metadata; x and y are averaged."""
+    with tifffile.TiffFile(path) as tif:
+        ome = tif.ome_metadata
+    try:
+        pixels = ET.fromstring(ome).find(".//{*}Pixels") if ome else None
+    except ET.ParseError as exc:
+        raise ValueError(f"{path.name}: unreadable metadata") from exc
+    sizes = []
+    for axis in "XY":
+        value = None if pixels is None else pixels.get(f"PhysicalSize{axis}")
+        if value is None:
+            continue
+        unit = pixels.get(f"PhysicalSize{axis}Unit", "µm")
+        if unit not in _UM_PER_UNIT:
+            raise ValueError(f"{path.name}: unknown pixel size unit {unit!r}")
+        sizes.append(float(value) * _UM_PER_UNIT[unit])
+    if not sizes or min(sizes) <= 0:
+        raise ValueError(f"{path.name}: no pixel size in its metadata")
+    return sum(sizes) / len(sizes)
+
+
 @dataclass
 class LoadedImage:
     """One Image's arrays needed for the Current selection, all (y, x)."""
@@ -174,7 +231,9 @@ class LoadedImage:
     intensities: dict[str, np.ndarray]
     masks: dict[str, np.ndarray]
     cells: np.ndarray
-    nuclear: np.ndarray | None
+    nuclei: np.ndarray | None
+    pixel_size_um: float | None
+    warnings: list[str]
 
 
 def load_image(entry: ImageEntry, markers: tuple[str, ...]) -> LoadedImage:
@@ -203,7 +262,32 @@ def load_image(entry: ImageEntry, markers: tuple[str, ...]) -> LoadedImage:
         intensities[marker] = channels[index]
         masks[marker] = mask > 0
 
-    nuclear = None
-    if NUCLEAR_STAIN in entry.name.channels:
-        nuclear = channels[entry.name.channels.index(NUCLEAR_STAIN)]
-    return LoadedImage(entry=entry, intensities=intensities, masks=masks, cells=cells, nuclear=nuclear)
+    # Without Nucleus labels or a pixel size only the distance is lost, so the
+    # Image is still loaded.
+    warnings: list[str] = []
+    if not cells.any():
+        warnings.append(f"{entry.image_id}: {entry.cell_labels.name} contains no Cells")
+    if NUCLEAR_STAIN not in entry.name.channels:
+        warnings.append(f"{entry.image_id}: no {NUCLEAR_STAIN} channel to show")
+    nuclei = None
+    if entry.nucleus_labels is None:
+        warnings.append(f"{entry.image_id}: missing {entry.image_id}_nucleus, no nucleus distance")
+    else:
+        nuclei = read_2d(entry.nucleus_labels)
+        if nuclei.shape != shape:
+            raise ValueError(f"{entry.image_id}: nucleus labels {nuclei.shape} vs Image {shape}")
+    pixel_size_um = None
+    try:
+        pixel_size_um = read_pixel_size_um(entry.path)
+    except ValueError as exc:
+        warnings.append(f"{exc}, no nucleus distance")
+
+    return LoadedImage(
+        entry=entry,
+        intensities=intensities,
+        masks=masks,
+        cells=cells,
+        nuclei=nuclei,
+        pixel_size_um=pixel_size_um,
+        warnings=warnings,
+    )

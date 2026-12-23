@@ -64,6 +64,8 @@ def parse_image_name(stem: str) -> ImageName:
     channels = tuple(rest.split("_"))
     if any(not name for name in channels):
         raise ImageNameError(f"{stem!r}: empty channel name")
+    if len(set(channels)) != len(channels):
+        raise ImageNameError(f"{stem!r}: a channel name appears twice")
     match = _REPLICATE.match(image_id)
     hyphen_missing = match is None
     if match is None:
