@@ -75,3 +75,7 @@ The lateral pixel size (µm), used for the nucleus distance, is read from each I
 ### Session file
 
 Progress (exclusions, last selection) is saved automatically after every change to `.immu_selector/session.json` inside the input directory, and reopening the directory resumes from it: exclusions are back at once, and the last selection is preselected, ready to load. If saving fails, the dock says so. If the cell segmentation was redone since, the plugin lists the exclusions to check. A session file that can't be read is kept under another name, never overwritten. No CSVs or plots are written until you export.
+
+## License
+
+[BSD-3-Clause](LICENSE), © 2026 Lennart Kowitz
